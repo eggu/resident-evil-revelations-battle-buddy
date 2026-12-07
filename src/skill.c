@@ -1,0 +1,168 @@
+// Partner skill: scales the cNpcLevelTable timings the think manager reads and its sensing intervals.
+#include "common.h"
+
+#define THISCALL __attribute__((thiscall))
+#define LEVEL_FLOAT 0x8c7a60u // cTableUser::getFloat(column, row) -> frames
+#define LEVEL_INT 0x8c7940u   // cTableUser::getInt(column, row)
+
+// Manager call sites (all verified as `call LEVEL_*` before patching).
+// Weapon columns: handgun 8, 0x80050300 12, 0x80050200 16, 0x80050400 20, 0x80050100 24;
+// +0 shots per burst, +1 frames between shots, +2 frames between bursts. 0x1c = first-shot delay.
+static const uintptr_t float_sites[] = {
+    0x614ffa, 0x615031, 0x615055, 0x615079, 0x61509d, // shot interval (0x614f70)
+    0x61514a, 0x615181, 0x6151a5, 0x6151c9, 0x6151ed, // burst pause (0x6150c0)
+    0x615a17, 0x615d90, 0x61bdb3, 0x61ede7, 0x61ee9f, 0x61ef43, 0x61f00a, 0x61f2ba, // reaction
+};
+static const uintptr_t int_sites[] = {0x614eb2, 0x614ee4, 0x614f04, 0x614f24, 0x614f44}; // 0x614e30
+#define REACTION_COLUMN 0x1c
+
+// Manager .data timers: sensing raycasts 0.5/0.5/0.3 s, target check 1 s, re-target 1 s,
+// and the post-burst re-engage wait by distance 1/2/4 s (0x6191f0).
+static const uintptr_t think_data[] = {0x112a848, 0x112a84c, 0x112a850, 0x112a858, 0x112a87c};
+static const float think_original[] = {0.5f, 0.5f, 0.3f, 1.0f, 1.0f};
+static const uintptr_t reengage_data[] = {0x112a8b4, 0x112a8b8, 0x112a8bc};
+static const float reengage_original[] = {1.0f, 2.0f, 4.0f};
+
+static const WCHAR *const scale_keys[SKILL_COUNT] = {L"Reaction", L"ShotInterval", L"BurstPause", L"BurstSize", L"ThinkInterval", L"Damage"};
+// Original, Regular, Veteran, Professional. Lower time scales = faster partner; BurstSize multiplies shots.
+// Damage is the share of normal weapon damage the partner deals; 0 keeps the game's own partner rate.
+const float skill_presets[PRESET_COUNT][SKILL_COUNT] = {
+    {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f},
+    {0.8f, 0.9f, 0.8f, 1.25f, 0.8f, 0.25f},
+    {0.5f, 0.75f, 0.6f, 1.5f, 0.6f, 0.5f},
+    {0.25f, 0.6f, 0.4f, 2.0f, 0.4f, 1.0f},
+};
+const float skill_maximum[SKILL_COUNT] = {2.0f, 2.0f, 2.0f, 5.0f, 2.0f, 2.0f};
+float partner_damage; // read by partner_damage_stub; mirrors bb.skill[SKILL_DAMAGE]
+static BOOL data_ready;
+static BOOL seen[0x20][4];
+
+void load_skill(const WCHAR *ini_path)
+{
+    bb.preset = (int)decimal_setting(ini_path, L"Skill", L"Preset", 2.0f, 0.0f, PRESET_COUNT - 1);
+    for (int i = 0; i < SKILL_COUNT; ++i)
+        bb.skill[i] = decimal_setting(ini_path, L"Skill", scale_keys[i], skill_presets[bb.preset][i],
+                                     i == SKILL_DAMAGE ? 0.0f : 0.1f, skill_maximum[i]);
+}
+
+static int weapon_part(int column)
+{
+    return column >= 8 && column < 0x1c ? (column - 8) % 4 : -1;
+}
+
+static void log_once(int column, int row, int original, int adjusted)
+{
+    if (!bb.log || column < 0 || column >= 0x20 || row < 0 || row >= 4 || seen[column][row])
+        return;
+    seen[column][row] = TRUE;
+    char line[96];
+    wsprintfA(line, "%lu,level_table,%d,%d,%d,%d\r\n", GetTickCount(), column, row, original, adjusted);
+    log_text(line);
+}
+
+static float THISCALL level_float(void *table, int column, int row)
+{
+    float value = ((float (THISCALL *)(void *, int, int))LEVEL_FLOAT)(table, column, row);
+    int part = weapon_part(column);
+    // In a live Raid partner stage the Raid profile replaces the campaign skill for these three timings.
+    const float *r = raid_combat();
+    float factor = column == REACTION_COLUMN ? (r ? r[RAID_REACTION] : bb.skill[SKILL_REACTION])
+                   : part == 1               ? (r ? r[RAID_SHOT] : bb.skill[SKILL_SHOT])
+                   : part == 2               ? (r ? r[RAID_PAUSE] : bb.skill[SKILL_PAUSE])
+                                             : 1.0f;
+    log_once(column, row, (int)value, (int)(value * factor));
+    return value * factor;
+}
+
+static int THISCALL level_int(void *table, int column, int row)
+{
+    int value = ((int (THISCALL *)(void *, int, int))LEVEL_INT)(table, column, row);
+    int adjusted = value;
+    if (weapon_part(column) == 0 && value > 0) {
+        const float *r = raid_combat();
+        adjusted = (int)(value * (r ? r[RAID_BURST] : bb.skill[SKILL_BURST]) + 0.5f);
+        if (adjusted < 1)
+            adjusted = 1;
+    }
+    log_once(column, row, value, adjusted);
+    return adjusted;
+}
+
+static BOOL redirect_call(uintptr_t site, uintptr_t original, const void *replacement)
+{
+    BYTE expected[5] = {0xe8}, patched[5] = {0xe8};
+    int32_t from = (int32_t)(original - (site + 5)), to = (int32_t)((uintptr_t)replacement - (site + 5));
+    for (int i = 0; i < 4; ++i) {
+        expected[1 + i] = (BYTE)(from >> (8 * i));
+        patched[1 + i] = (BYTE)(to >> (8 * i));
+    }
+    return patch_bytes(site, expected, patched, sizeof patched);
+}
+
+static BOOL same_floats(const uintptr_t *addresses, const float *originals, int count)
+{
+    BOOL same = TRUE;
+    for (int i = 0; i < count; ++i)
+        same &= *(const float *)addresses[i] == originals[i];
+    return same;
+}
+
+static void write_floats(const uintptr_t *addresses, const float *originals, int count, float factor)
+{
+    for (int i = 0; i < count; ++i)
+        *(volatile float *)addresses[i] = originals[i] * factor;
+}
+
+// The .data timers are verified once at install and then rewritten whenever the panel changes a scale.
+void apply_skill(void)
+{
+    partner_damage = bb.skill[SKILL_DAMAGE];
+    if (!data_ready)
+        return;
+    write_floats(think_data, think_original, 5, bb.skill[SKILL_THINK]);
+    write_floats(reengage_data, reengage_original, 3, bb.skill[SKILL_PAUSE]);
+}
+
+// uEnemyBase damage (0x6ccd10, shared by all enemies) scales hits from the AI partner by the hit's +0x84 rate,
+// which leaves enemy HP untouched in the campaign. Replaces `movss xmm0, [ebx+0x84]` at 0x6ccddc.
+__attribute__((naked)) static void partner_damage_stub(void)
+{
+    __asm__(
+        "movss 0x84(%ebx), %xmm0\n\t"
+        "cmpl $0, _partner_damage\n\t"
+        "je 1f\n\t"
+        "movss _partner_damage, %xmm0\n\t"
+        "1:\n\t"
+        "push $0x6ccde4\n\t"
+        "ret\n\t");
+}
+
+static BOOL install_partner_damage(void)
+{
+    static const BYTE original[] = {0xf3, 0x0f, 0x10, 0x83, 0x84, 0x00, 0x00, 0x00};
+    BYTE jump[8] = {0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    int32_t displacement = (int32_t)((uintptr_t)partner_damage_stub - (0x6ccddc + 5));
+    for (int i = 0; i < 4; ++i)
+        jump[1 + i] = (BYTE)(displacement >> (8 * i));
+    return patch_bytes(0x6ccddc, original, jump, sizeof jump);
+}
+
+void install_skill(void)
+{
+    log_text(install_partner_damage() ? "Partner damage hook enabled.\r\n" : "Partner damage patch conflict.\r\n");
+    char line[160];
+    wsprintfA(line, "Skill scales x1000: reaction %d, shot %d, pause %d, burst %d, think %d\r\n",
+              (int)(bb.skill[SKILL_REACTION] * 1000), (int)(bb.skill[SKILL_SHOT] * 1000), (int)(bb.skill[SKILL_PAUSE] * 1000),
+              (int)(bb.skill[SKILL_BURST] * 1000), (int)(bb.skill[SKILL_THINK] * 1000));
+    log_text(line);
+    BOOL applied = TRUE;
+    for (unsigned i = 0; i < sizeof float_sites / sizeof *float_sites; ++i)
+        applied &= redirect_call(float_sites[i], LEVEL_FLOAT, (const void *)level_float);
+    for (unsigned i = 0; i < sizeof int_sites / sizeof *int_sites; ++i)
+        applied &= redirect_call(int_sites[i], LEVEL_INT, (const void *)level_int);
+    log_text(applied ? "Level table hooks enabled.\r\n" : "Level table hook conflict.\r\n");
+    data_ready = same_floats(think_data, think_original, 5) && same_floats(reengage_data, reengage_original, 3);
+    apply_skill();
+    log_text(data_ready ? "Think intervals scaled.\r\n" : "Think interval patch conflict.\r\n");
+    log_text("tick_ms,level_table,column,row,original_frames,adjusted\r\n");
+}
