@@ -22,13 +22,17 @@ int main(void)
     assert(!raid_rocket_policy(1, 1, 0x80051600)); // player, not the partner
     assert(!raid_rocket_policy(1, 2, 0x80051100)); // magnum keeps its own table
     assert(!raid_rocket_policy(1, 2, 0x80000000)); // no weapon
-    // Raid screen rule: nothing unless every screen is watched and the game is offline solo Raid.
+    // Unit flags read live (Raid stage, 2026-12-08): HUD uGUI_Guide shown; hidden pause, loading and telop units not.
+    assert(raid_unit_shown(0xf6cb2) && raid_unit_shown(0x241f6cb2));
+    assert(!raid_unit_shown(0x200f60b2) && !raid_unit_shown(0xf60ea) && !raid_unit_shown(0xf60b2));
+    assert(!raid_unit_shown(0xf6cb3) && !raid_unit_shown(0xf6cb0)); // dead or unborn unit
+    // Raid screen rule: nothing unless every screen class is known and the game is offline solo Raid.
     assert(raid_screen_rule(1, 1, 0, 0, 0, 1000) == RAID_RULE_LOBBY);
     assert(raid_screen_rule(1, 1, 0, 0, 0, 999) == RAID_RULE_NONE);   // lobby must hold for 1 s
     assert(raid_screen_rule(1, 1, 0, 0, 1, 5000) == RAID_RULE_NONE);  // character/stage select, bag, shop... open
     assert(raid_screen_rule(1, 1, 1, 1, 0, 0) == RAID_RULE_PAUSE);
     assert(raid_screen_rule(1, 1, 1, 0, 1, 5000) == RAID_RULE_NONE);  // in a stage, not paused
-    assert(raid_screen_rule(0, 1, 0, 0, 0, 5000) == RAID_RULE_NONE);  // a vtable did not match: detector off
+    assert(raid_screen_rule(0, 1, 0, 0, 0, 5000) == RAID_RULE_NONE);  // a class did not match or units unreadable: detector off
     assert(raid_screen_rule(1, 0, 0, 0, 0, 5000) == RAID_RULE_NONE);  // online or campaign
     assert(raid_screen_rule(1, 0, 1, 1, 0, 0) == RAID_RULE_NONE);
     assert(raid_screen_rule(1, 1, -1, 1, 0, 5000) == RAID_RULE_NONE); // character list unreadable

@@ -79,7 +79,6 @@ BOOL raid_offline_solo(void);   // Raid mode, offline PlayMode, no network sessi
 enum { RAID_SCREEN_NONE, RAID_SCREEN_LOBBY, RAID_SCREEN_PAUSE };
 void install_raid_screen(void); // raid_screen.c
 int raid_screen(void);          // render thread, once per frame
-extern volatile LONG raid_screen_frame;
 void raid_gear_reset(void);            // raid_care.c, game thread
 const float *raid_combat(void);  // Raid multipliers while live, else NULL
 unsigned short pad_buttons(void); // panel.cpp: XInput pad 0 buttons, 0 when unavailable

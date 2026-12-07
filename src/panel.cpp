@@ -397,7 +397,6 @@ static HRESULT WINAPI present(IDirect3DDevice9 *device, const RECT *src, const R
     if (!guiAttempted)
         init_gui(device);
     raid_poll();
-    InterlockedIncrement(&raid_screen_frame);
     contextScreen = raid_screen();
     if (guiReady) {
         poll_panel_key();

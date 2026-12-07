@@ -31,13 +31,19 @@ uint32_t raid_pick_weapon(int choice, const uint32_t player[3], uint32_t game_we
     return other >= 0 && other < RAID_OTHER_WEAPON_COUNT ? raid_other_weapons[other] : game_weapon;
 }
 
-int raid_screen_rule(int all_watched, int offline_solo, int characters, int pause_recent, int menu_recent, unsigned lobby_ms)
+int raid_unit_shown(unsigned flags)
 {
-    if (!all_watched || !offline_solo || characters < 0)
+    unsigned state = flags & 7;
+    return (state == 1 || state == 2) && (flags & 0xc00u) != 0;
+}
+
+int raid_screen_rule(int screens_known, int offline_solo, int characters, int pause_shown, int menu_shown, unsigned lobby_ms)
+{
+    if (!screens_known || !offline_solo || characters < 0)
         return RAID_RULE_NONE;
     if (characters)
-        return pause_recent ? RAID_RULE_PAUSE : RAID_RULE_NONE;
-    return !menu_recent && lobby_ms >= 1000 ? RAID_RULE_LOBBY : RAID_RULE_NONE;
+        return pause_shown ? RAID_RULE_PAUSE : RAID_RULE_NONE;
+    return !menu_shown && lobby_ms >= 1000 ? RAID_RULE_LOBBY : RAID_RULE_NONE;
 }
 
 int raid_rocket_policy(int live, int owner_kind, uint32_t weapon)

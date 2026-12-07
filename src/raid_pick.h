@@ -12,4 +12,7 @@ int raid_rocket_policy(int live, int owner_kind, uint32_t weapon);
 // Raid screen for the hint/editor: 0 none, 1 lobby, 2 pause. characters: 1 spawned, 0 none, -1 unknown.
 // lobby_ms: how long the lobby conditions have held (the caller resets it whenever they break).
 enum { RAID_RULE_NONE, RAID_RULE_LOBBY, RAID_RULE_PAUSE };
-int raid_screen_rule(int all_watched, int offline_solo, int characters, int pause_recent, int menu_recent, unsigned lobby_ms);
+int raid_screen_rule(int screens_known, int offline_solo, int characters, int pause_shown, int menu_shown, unsigned lobby_ms);
+// sUnit +0xc flags: a screen unit is shown when it is alive (state 1 or 2) and drawn (0xc00, cleared when the game
+// hides a screen). +0x148 bit 0 is not used: it stays set on hidden uGUI_Telop and uGUI_NowLoadingHD units.
+int raid_unit_shown(unsigned flags);
