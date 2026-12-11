@@ -83,7 +83,6 @@ static void load_settings(HINSTANCE module)
     bb.panel_key = VK_F1 + key - 1;
     bb.head_aim = !read_value(ini_path, L"Skill", L"HeadAim", value) || value[0] != L'0';
     load_skill(ini_path);
-    load_raid(ini_path);
 }
 
 static void write_number(const WCHAR *section, const WCHAR *key, float value, const WCHAR *format)
@@ -107,7 +106,6 @@ void save_settings(void)
     write_number(L"Debug", L"Log", (float)bb.log, L"%.0f");
     WritePrivateProfileStringW(L"Panel", L"Language", bb.language ? L"ko" : L"en", ini_path);
     write_number(L"Panel", L"Key", (float)(bb.panel_key - VK_F1 + 1), L"%.0f");
-    save_raid(ini_path);
 }
 
 void log_text(const char *text)
@@ -194,7 +192,14 @@ __attribute__((naked)) static void door_range_stub(void)
         "add $48, %esp\n\t"
         "popal\n\t"
         // Load after the C call: it clobbers xmm3, and a garbage range kept the door state waiting.
-        "movss _door_range, %xmm3\n\t"
+        // Raid mode keeps the door's own range (Partner Raid Mode's partner is left as the game made it).
+        "cmpl $0, _raid_mode\n\t"
+        "je 1f\n\t"
+        "movss 0x101c(%esi), %xmm3\n\t"
+        "jmp 2f\n"
+        "1:\n\t"
+        "movss _door_range, %xmm3\n"
+        "2:\n\t"
         "push $0x631b40\n\t"
         "ret\n\t");
 }
@@ -243,15 +248,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
     apply_follow();
     install_skill();
     log_text(install_aim() ? "Head aim hook enabled.\r\n" : "Head aim patch conflict.\r\n");
-    // Always installed so the panel can switch the Raid partner on without a restart; every site is gated per call.
-    if (install_raid()) {
-        log_text("Raid partner path ready.\r\n");
-        install_raid_care();
-        install_raid_gear();
-        install_raid_screen();
-    } else {
-        log_text("Raid partner patch conflict; Raid left unchanged.\r\n");
-    }
+    log_text(install_raid_kills() ? "Raid partner kill credit enabled.\r\n" : "Raid kill credit patch conflict.\r\n");
     log_text(install_panel() ? "Settings panel ready.\r\n" : "Present hook conflict; settings panel disabled.\r\n");
     log_text("tick_ms,event,distance_cm,range_cm,result\r\n");
     return TRUE;

@@ -7,14 +7,14 @@ mkdir -p build/obj
 # Hangul used by the panel, baked into the font (ImGui ranges: first, last, ..., 0).
 python3 - <<'PY'
 from pathlib import Path
-text = ''.join(Path(f).read_text(encoding='utf-8') for f in ('src/panel.cpp', 'src/panel_raid.inc', 'src/raid.c', 'src/panel_quick.inc'))
+text = Path('src/panel.cpp').read_text(encoding='utf-8')
 glyphs = sorted({ord(c) for c in text if ord(c) > 0x7f})
 Path('build/ko_glyphs.h').write_text('static const ImWchar kKoGlyphs[] = {0x20, 0x7e, ' + ''.join(f'{g:#x}, {g:#x}, ' for g in glyphs) + '0};\n')
 PY
 mini=vendor/minhook
 imgui=vendor/imgui
 objects=
-for source in $mini/src/buffer.c $mini/src/hook.c $mini/src/trampoline.c $mini/src/hde/hde32.c src/battle_buddy.c src/skill.c src/aim.c src/raid.c src/raid_care.c src/raid_gear.c src/raid_pick.c src/raid_screen.c; do
+for source in $mini/src/buffer.c $mini/src/hook.c $mini/src/trampoline.c $mini/src/hde/hde32.c src/battle_buddy.c src/skill.c src/aim.c src/compat.c src/raid_kills.c; do
     object=build/obj/$(basename "$source" .c).o
     i686-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -msse2 -mfpmath=sse -I$mini/include -c "$source" -o "$object"
     objects="$objects $object"

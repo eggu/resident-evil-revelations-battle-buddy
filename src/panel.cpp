@@ -7,7 +7,6 @@
 #include <cstring>
 #include "MinHook.h"
 #include "common.h"
-#include "raid_pick.h"
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
@@ -17,10 +16,6 @@ static const char *tr(const char *en, const char *ko) { return bb.language ? ko 
 
 // ---- Input capture (same scheme as RERev Intel Map) ----
 static volatile LONG panel = 0, mouseOnPanel = 1;
-static volatile LONG quickMode;   // panel opened from a Raid screen: the compact partner editor
-static volatile int contextScreen; // RAID_SCREEN_* of this frame (raid_screen.c)
-static volatile LONG suppressEscape; // Esc that closed the quick editor stays hidden from the game until released
-static volatile LONG padSuppress;    // pad buttons hidden from the game until released (chord, closing B)
 static HWND gameWindow;
 static WNDPROC oldWndProc;
 static CRITICAL_SECTION guiLock;
@@ -32,8 +27,7 @@ static bool game_in_front() {
     return process == GetCurrentProcessId();
 }
 static bool capturing() { return panel && gameWindow && game_in_front(); }
-// The quick editor is driven by keyboard/pad, so it always holds the game's input while open.
-static bool held_back() { return capturing() && (mouseOnPanel || quickMode); }
+static bool held_back() { return capturing() && mouseOnPanel; }
 
 typedef HRESULT(WINAPI *StateFn)(IDirectInputDevice8A *, DWORD, LPVOID);
 typedef HRESULT(WINAPI *DataFn)(IDirectInputDevice8A *, DWORD, LPDIDEVICEOBJECTDATA, LPDWORD, DWORD);
@@ -43,13 +37,6 @@ template <int I> static HRESULT WINAPI input_state(IDirectInputDevice8A *d, DWOR
     HRESULT hr = originalState[I](d, size, data);
     if (SUCCEEDED(hr) && data && held_back())
         memset(data, 0, size);
-    else if (SUCCEEDED(hr) && data && I == 0 && size >= 256 && suppressEscape) {
-        BYTE *keys = (BYTE *)data;
-        if (keys[DIK_ESCAPE] & 0x80)
-            keys[DIK_ESCAPE] = 0;
-        else
-            InterlockedExchange(&suppressEscape, 0);
-    }
     return hr;
 }
 template <int I>
@@ -57,36 +44,18 @@ static HRESULT WINAPI input_data(IDirectInputDevice8A *d, DWORD size, LPDIDEVICE
     HRESULT hr = originalData[I](d, size, data, count, flags);
     if (SUCCEEDED(hr) && count && held_back())
         *count = 0;
-    else if (SUCCEEDED(hr) && count && data && I == 0 && suppressEscape) {
-        DWORD kept = 0;
-        for (DWORD i = 0; i < *count; i++)
-            if (data[i].dwOfs != DIK_ESCAPE)
-                data[kept++] = data[i];
-        *count = kept;
-    }
     return hr;
 }
-// The game reads the pad through xinput1_3 XInputGetState: hidden while the panel is open, and the action
-// button is hidden while the player holds it to revive the Raid partner. ImGui's own polling passes through.
+// The game reads the pad through xinput1_3 XInputGetState: hidden while the panel is open.
+// ImGui's own polling passes through.
 typedef DWORD(WINAPI *XStateFn)(DWORD, XINPUT_STATE *);
 static XStateFn originalXState, plainXState;
 static __thread bool imguiPolling;
 static DWORD WINAPI xinput_state(DWORD user, XINPUT_STATE *state) {
     DWORD result = originalXState(user, state);
     if (result == ERROR_SUCCESS && state && !imguiPolling) {
-        WORD raw = state->Gamepad.wButtons;
         if (panel && game_in_front())
             memset(&state->Gamepad, 0, sizeof state->Gamepad);
-        else {
-            if (revive_holding)
-                state->Gamepad.wButtons &= ~XINPUT_GAMEPAD_A;
-            // On a Raid screen, Y pressed while Back is held belongs to the panel chord, not to the game.
-            if (contextScreen != RAID_SCREEN_NONE && (raw & XINPUT_GAMEPAD_BACK))
-                state->Gamepad.wButtons &= ~XINPUT_GAMEPAD_Y;
-            LONG hidden = padSuppress & raw; // forget buttons once released
-            InterlockedExchange(&padSuppress, hidden);
-            state->Gamepad.wButtons &= ~(WORD)hidden;
-        }
     }
     return result;
 }
@@ -98,10 +67,21 @@ static void install_xinput() {
                   MH_EnableHook(target) == MH_OK;
     log_text(hooked ? "Pad capture ready.\r\n" : "Pad capture unavailable; the game also sees pad input while the panel is open.\r\n");
 }
+// Polled every Present for the panel chord. XInputGetState on an unplugged pad is slow (it searches for the
+// device each call), so after a miss the pad is asked again only every 2 s.
 extern "C" unsigned short pad_buttons(void) {
+    static DWORD missedAt;
+    DWORD now = GetTickCount();
+    if (missedAt && now - missedAt < 2000)
+        return 0;
     XStateFn read = originalXState ? originalXState : plainXState;
     XINPUT_STATE state{};
-    return read && read(0, &state) == ERROR_SUCCESS ? state.Gamepad.wButtons : 0;
+    if (!read || read(0, &state) != ERROR_SUCCESS) {
+        missedAt = now ? now : 1;
+        return 0;
+    }
+    missedAt = 0;
+    return state.Gamepad.wButtons;
 }
 
 static bool install_input() {
@@ -144,14 +124,11 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
 static void poll_panel_key() {
     static bool down;
     const WORD chord = XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_Y; // pad: hold Back and press Y
-    bool now = (GetAsyncKeyState(bb.panel_key) & 0x8000) != 0 || (pad_buttons() & chord) == chord;
-    if (now && !down && game_in_front()) {
-        if (!panel) // on the Raid lobby or pause screen the key opens the partner editor first
-            InterlockedExchange(&quickMode, contextScreen != RAID_SCREEN_NONE);
-        if (contextScreen != RAID_SCREEN_NONE)
-            InterlockedExchange(&padSuppress, pad_buttons() & chord);
+    // Partner Raid Mode opens its own editor with Y in Raid mode, so the chord is left to it there.
+    bool pad = !(raid_mode && partner_bot_loaded()) && (pad_buttons() & chord) == chord;
+    bool now = (GetAsyncKeyState(bb.panel_key) & 0x8000) != 0 || pad;
+    if (now && !down && game_in_front())
         InterlockedExchange(&panel, !panel);
-    }
     down = now;
 }
 
@@ -160,8 +137,6 @@ static bool slider(const char *label, float *value, float minimum, float maximum
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
     return ImGui::SliderFloat(label, value, minimum, maximum, format, ImGuiSliderFlags_AlwaysClamp);
 }
-static void draw_raid(); // panel_raid.inc
-static bool selectRaidTab; // quick editor -> full panel opens on the Raid tab
 // Returns false when closed with its X.
 static bool draw_panel() {
     Settings s = bb;
@@ -170,9 +145,11 @@ static bool draw_panel() {
     ImVec2 screen = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(screen.x < 700 ? 8.0f : 60.0f, screen.y < 700 ? 8.0f : 60.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(screen.x - 16, screen.y - 16));
-    if (ImGui::Begin("RERev Battle Buddy", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse) &&
-        ImGui::BeginTabBar("pages")) {
-      if (ImGui::BeginTabItem(tr("Partner", "파트너"))) {
+    if (ImGui::Begin("RERev Battle Buddy", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+        if (raid_mode)
+            ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s",
+                               tr("Raid mode: firing timings and damage follow Partner Raid Mode; head aim, sensing and follow apply.",
+                                  "레이드 모드: 사격 타이밍과 피해량은 Partner Raid Mode를 따르고, 머리 조준·감지·추종 거리는 적용됨"));
         ImGui::SeparatorText(tr("Partner skill", "파트너 숙련도"));
         const char *presets[] = {tr("Original game", "원래 게임"), "Regular", "Veteran", "Professional", tr("Custom", "사용자 지정")};
         bool custom = memcmp(s.skill, skill_presets[s.preset], sizeof s.skill) != 0;
@@ -213,14 +190,8 @@ static bool draw_panel() {
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
         if (ImGui::Combo(tr("Panel key", "설정창 키"), &key, keys, 12))
             s.panel_key = VK_F1 + key, changed = true;
-        ImGui::TextDisabled("%s", tr("Pad: hold Back and press Y to open or close.", "패드: Back을 누른 채 Y로 열고 닫기"));
-        ImGui::EndTabItem();
-      }
-      if (ImGui::BeginTabItem("Raid", nullptr, selectRaidTab ? ImGuiTabItemFlags_SetSelected : 0)) {
-        draw_raid();
-        ImGui::EndTabItem();
-      }
-      ImGui::EndTabBar();
+        ImGui::TextDisabled("%s", tr("Pad: hold Back and press Y to open or close (outside Raid mode).",
+                                     "패드: Back을 누른 채 Y로 열고 닫기 (레이드 모드 제외)"));
     }
     static bool unsaved;
     if (changed) {
@@ -274,54 +245,26 @@ static void render(IDirect3DDevice9 *device) {
     }
     back->Release();
 }
-static int draw_raid_quick(int screen, bool focus); // panel_quick.inc
-static void draw_raid_hint(int screen);
-// Closing the quick editor with B / Esc must not reach the game as a fresh press (it could leave the Raid menu).
-static void close_panel() {
-    if (quickMode) {
-        InterlockedExchange(&padSuppress, pad_buttons());
-        InterlockedExchange(&suppressEscape, (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0);
-    }
-    InterlockedExchange(&panel, 0);
-}
 static void draw_frame(IDirect3DDevice9 *device) {
-    bool open = capturing();
-    int screen = contextScreen;
-    bool hint = !open && screen != RAID_SCREEN_NONE && gameWindow && game_in_front();
-    if (!open && !hint)
+    if (!capturing())
         return;
     // ImGui runs on a clean FPU; the game's x87/SSE state is restored before returning.
     alignas(16) static unsigned char fpu[512];
     __asm__ volatile("fxsave %0\n\tfninit" : "=m"(fpu));
-    ImGui::GetIO().MouseDrawCursor = open;
+    ImGui::GetIO().MouseDrawCursor = true;
     ImGui_ImplDX9_NewFrame();
     imguiPolling = true;
     ImGui_ImplWin32_NewFrame();
     imguiPolling = false;
     ImGui::NewFrame();
-    static bool wasOpen;
-    if (!open) {
-        draw_raid_hint(screen);
-    } else if (quickMode) {
-        int result = draw_raid_quick(screen, !wasOpen);
-        if (result == 2)
-            InterlockedExchange(&quickMode, 0), selectRaidTab = true;
-        else if (result == 1)
-            close_panel();
-    } else {
-        if (!draw_panel())
-            close_panel();
-        selectRaidTab = false;
-    }
-    wasOpen = open && panel;
+    if (!draw_panel())
+        InterlockedExchange(&panel, 0);
     ImGui::Render();
     render(device);
-    InterlockedExchange(&mouseOnPanel, open && ImGui::GetIO().WantCaptureMouse);
+    InterlockedExchange(&mouseOnPanel, ImGui::GetIO().WantCaptureMouse);
     __asm__ volatile("fxrstor %0" ::"m"(fpu));
 }
 
-#include "panel_raid.inc"
-#include "panel_quick.inc"
 #include "ko_glyphs.h"
 static void load_font() {
     ImGuiIO &io = ImGui::GetIO();
@@ -396,8 +339,7 @@ static HRESULT WINAPI present(IDirect3DDevice9 *device, const RECT *src, const R
     EnterCriticalSection(&guiLock);
     if (!guiAttempted)
         init_gui(device);
-    raid_poll();
-    contextScreen = raid_screen();
+    refresh_raid_mode();
     if (guiReady) {
         poll_panel_key();
         draw_frame(device);
