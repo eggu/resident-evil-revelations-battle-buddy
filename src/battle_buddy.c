@@ -10,7 +10,7 @@ static const uintptr_t follow_data[] = {0x112a584, 0x112a58c, 0x112a590};
 static const float follow_original[] = {275.0f, 375.0f, 500.0f};
 static BOOL follow_ready;
 
-Settings bb = {2, {0}, 1000.0f, 0.7f, 1, 0, VK_F6, 1};
+Settings bb = {2, {0}, 1000.0f, 0.7f, 1, 0, VK_F6, 1, 4.0f};
 float door_range = 1000.0f; // read by door_range_stub; mirrors bb.door_range
 static WCHAR ini_path[MAX_PATH];
 static HANDLE log_file = INVALID_HANDLE_VALUE;
@@ -82,6 +82,7 @@ static void load_settings(HINSTANCE module)
     int key = (int)decimal_setting(ini_path, L"Panel", L"Key", 6.0f, 1.0f, 12.0f);
     bb.panel_key = VK_F1 + key - 1;
     bb.head_aim = !read_value(ini_path, L"Skill", L"HeadAim", value) || value[0] != L'0';
+    bb.give_up = decimal_setting(ini_path, L"Skill", L"GiveUp", 4.0f, 0.0f, 10.0f);
     load_skill(ini_path);
 }
 
@@ -94,13 +95,14 @@ static void write_number(const WCHAR *section, const WCHAR *key, float value, co
 
 void save_settings(void)
 {
-    static const WCHAR *const skill_keys[SKILL_COUNT] = {L"Reaction", L"ShotInterval", L"BurstPause", L"BurstSize", L"ThinkInterval", L"Damage"};
+    static const WCHAR *const skill_keys[SKILL_COUNT] = {L"Reaction", L"ShotInterval", L"BurstPause", L"BurstSize", L"ThinkInterval", L"Damage", L"SearchRange"};
     if (!ini_path[0])
         return;
     write_number(L"Skill", L"Preset", (float)bb.preset, L"%.0f");
     for (int i = 0; i < SKILL_COUNT; ++i)
         write_number(L"Skill", skill_keys[i], bb.skill[i], L"%.2f");
     write_number(L"Skill", L"HeadAim", (float)bb.head_aim, L"%.0f");
+    write_number(L"Skill", L"GiveUp", bb.give_up, L"%.1f");
     write_number(L"Follow", L"DoorRange", bb.door_range, L"%.0f");
     write_number(L"Follow", L"FollowScale", bb.follow_scale, L"%.2f");
     write_number(L"Debug", L"Log", (float)bb.log, L"%.0f");
@@ -192,14 +194,7 @@ __attribute__((naked)) static void door_range_stub(void)
         "add $48, %esp\n\t"
         "popal\n\t"
         // Load after the C call: it clobbers xmm3, and a garbage range kept the door state waiting.
-        // Raid mode keeps the door's own range (Partner Raid Mode's partner is left as the game made it).
-        "cmpl $0, _raid_mode\n\t"
-        "je 1f\n\t"
-        "movss 0x101c(%esi), %xmm3\n\t"
-        "jmp 2f\n"
-        "1:\n\t"
-        "movss _door_range, %xmm3\n"
-        "2:\n\t"
+        "movss _door_range, %xmm3\n\t"
         "push $0x631b40\n\t"
         "ret\n\t");
 }
@@ -239,6 +234,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
     load_settings(module);
     log_file = CreateFileW(L"RERev.BattleBuddy.log", GENERIC_WRITE, FILE_SHARE_READ, NULL,
                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    log_text("RERev Battle Buddy " BB_VERSION "\r\n");
     if (!supported_image()) {
         log_text("Unsupported executable.\r\n");
         return TRUE;
@@ -248,6 +244,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
     apply_follow();
     install_skill();
     log_text(install_aim() ? "Head aim hook enabled.\r\n" : "Head aim patch conflict.\r\n");
+    log_text(install_target() ? "Target give-up enabled.\r\n" : "Target give-up patch conflict.\r\n");
     log_text(install_raid_kills() ? "Raid partner kill credit enabled.\r\n" : "Raid kill credit patch conflict.\r\n");
     log_text(install_panel() ? "Settings panel ready.\r\n" : "Present hook conflict; settings panel disabled.\r\n");
     log_text("tick_ms,event,distance_cm,range_cm,result\r\n");

@@ -1,6 +1,5 @@
 // Living next to Partner Raid Mode (rev1_raid_bot, a dinput8.dll / ASI that adds the offline Raid partner).
-// - In Raid mode its firing timings (burst, shot interval, burst pause, reaction) win: ours rest there.
-//   Head aim, sensing intervals and follow distances stay on; the door keeps its own range.
+// - Battle Buddy settings win in Raid mode too: its reaction hook is skipped and its search range overwritten.
 // - It hooks eight of the level-table calls Battle Buddy also hooks (reaction, column 0x1c). Its installer only
 //   accepts the original `call 0x8c7a60`, so Battle Buddy waits for it and then chains through its hook.
 #include "common.h"
@@ -20,12 +19,12 @@ BOOL in_raid_mode(void)
 void refresh_raid_mode(void)
 {
     int now = in_raid_mode();
+    // ponytail: rewrites a dozen .data floats every frame so Partner Raid Mode's DetectNear/Far writes and restores never stick.
+    apply_skill();
     if (now == raid_mode)
         return;
     raid_mode = now;
-    apply_skill();
-    apply_follow();
-    log_text(now ? "Raid mode: firing timings left to Partner Raid Mode.\r\n" : "Raid mode left: partner settings back on.\r\n");
+    log_text(now ? "Raid mode: Battle Buddy settings override Partner Raid Mode.\r\n" : "Raid mode left.\r\n");
 }
 
 // ---- Partner Raid Mode detection: a module in the game folder whose read-only data holds "rev1_raid_bot" ----

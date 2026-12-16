@@ -14,28 +14,40 @@ static const uintptr_t float_sites[] = {
     0x615a17, 0x615d90, 0x61bdb3, 0x61ede7, 0x61ee9f, 0x61ef43, 0x61f00a, 0x61f2ba, // reaction
 };
 enum { FLOAT_SITES = sizeof float_sites / sizeof *float_sites, SHARED_FIRST = 10 };
-// Partner Raid Mode hooks the eight reaction calls too; whatever a site called before us is called through.
-static uintptr_t float_target[FLOAT_SITES];
+// Partner Raid Mode (dinput8.dll) redirects these to its multiplier hooks (call original, then scale in Raid).
+// Battle Buddy takes them back so the Raid partner's behaviour follows Battle Buddy alone; PRM keeps the character
+// and weapon setup. Callers of 0x614e30 (burst size), 0x614f70 (shot interval), 0x6150c0 (burst pause):
+static const uintptr_t prm_sites[][2] = {
+    {0x6159b7, 0x614e30}, {0x615d30, 0x614e30}, {0x61bd53, 0x614e30}, {0x61ed87, 0x614e30}, {0x61ee3f, 0x614e30},
+    {0x61eee3, 0x614e30}, {0x61efab, 0x614e30}, {0x61f25b, 0x614e30}, {0x615c68, 0x614f70}, {0x615c5a, 0x6150c0},
+};
 static const uintptr_t int_sites[] = {0x614eb2, 0x614ee4, 0x614f04, 0x614f24, 0x614f44}; // 0x614e30
 #define REACTION_COLUMN 0x1c
 
-// Manager .data timers: sensing raycasts 0.5/0.5/0.3 s, target check 1 s, re-target 1 s,
-// and the post-burst re-engage wait by distance 1/2/4 s (0x6191f0).
-static const uintptr_t think_data[] = {0x112a848, 0x112a84c, 0x112a850, 0x112a858, 0x112a87c};
-static const float think_original[] = {0.5f, 0.5f, 0.3f, 1.0f, 1.0f};
+// Manager .data timers: sensing raycasts 0.5/0.5/0.3 s, target check 1 s, re-target 1 s, enemy scan 1 s
+// (cNpcThinkBase slot 16 0x60c470 -> manager timer +0x554), and the post-burst re-engage wait by distance 1/2/4 s (0x6191f0).
+static const uintptr_t think_data[] = {0x112a848, 0x112a84c, 0x112a850, 0x112a858, 0x112a87c, 0x112a3d4};
+static const float think_original[] = {0.5f, 0.5f, 0.3f, 1.0f, 1.0f, 1.0f};
+enum { THINK_COUNT = sizeof think_data / sizeof *think_data };
+// Enemy scan (cNpcThinkBase slot 17 0x60d330): enemies within 5 m (close) or 10 m with line of sight become targets;
+// a target past 12 m is dropped (slot 14 0x60cc70). All three grow together so a found target is not dropped at once.
+static const uintptr_t search_data[] = {0x112a3c8, 0x112a3cc, 0x112a3d0};
+static const float search_original[] = {500.0f, 1000.0f, 1200.0f};
+// Partner Raid Mode's DetectNear/DetectFar write the first two in Raid and restore 500/1000 after; apply_skill wins.
 static const uintptr_t reengage_data[] = {0x112a8b4, 0x112a8b8, 0x112a8bc};
 static const float reengage_original[] = {1.0f, 2.0f, 4.0f};
 
-static const WCHAR *const scale_keys[SKILL_COUNT] = {L"Reaction", L"ShotInterval", L"BurstPause", L"BurstSize", L"ThinkInterval", L"Damage"};
+static const WCHAR *const scale_keys[SKILL_COUNT] = {L"Reaction", L"ShotInterval", L"BurstPause", L"BurstSize", L"ThinkInterval", L"Damage", L"SearchRange"};
 // Original, Regular, Veteran, Professional. Lower time scales = faster partner; BurstSize multiplies shots.
 // Damage is the share of normal weapon damage the partner deals; 0 keeps the game's own partner rate.
+// SearchRange multiplies the distances at which the partner notices enemies by itself.
 const float skill_presets[PRESET_COUNT][SKILL_COUNT] = {
-    {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f},
-    {0.8f, 0.9f, 0.8f, 1.25f, 0.8f, 0.25f},
-    {0.5f, 0.75f, 0.6f, 1.5f, 0.6f, 0.5f},
-    {0.25f, 0.6f, 0.4f, 2.0f, 0.4f, 1.0f},
+    {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f},
+    {0.8f, 0.9f, 0.8f, 1.25f, 0.8f, 0.25f, 1.5f},
+    {0.5f, 0.75f, 0.6f, 1.5f, 0.6f, 0.5f, 2.0f},
+    {0.25f, 0.6f, 0.4f, 2.0f, 0.4f, 1.0f, 2.5f},
 };
-const float skill_maximum[SKILL_COUNT] = {2.0f, 2.0f, 2.0f, 5.0f, 2.0f, 2.0f};
+const float skill_maximum[SKILL_COUNT] = {2.0f, 2.0f, 2.0f, 5.0f, 2.0f, 2.0f, 4.0f};
 float partner_damage; // read by partner_damage_stub; mirrors bb.skill[SKILL_DAMAGE]
 static BOOL data_ready;
 static BOOL seen[0x20][4];
@@ -45,7 +57,7 @@ void load_skill(const WCHAR *ini_path)
     bb.preset = (int)decimal_setting(ini_path, L"Skill", L"Preset", 2.0f, 0.0f, PRESET_COUNT - 1);
     for (int i = 0; i < SKILL_COUNT; ++i)
         bb.skill[i] = decimal_setting(ini_path, L"Skill", scale_keys[i], skill_presets[bb.preset][i],
-                                     i == SKILL_DAMAGE ? 0.0f : 0.1f, skill_maximum[i]);
+                                     i == SKILL_DAMAGE ? 0.0f : i == SKILL_SEARCH ? 0.5f : 0.1f, skill_maximum[i]);
 }
 
 static int weapon_part(int column)
@@ -65,15 +77,9 @@ static void log_once(int column, int row, int original, int adjusted)
 
 static float THISCALL level_float(void *table, int column, int row)
 {
-    uintptr_t site = (uintptr_t)__builtin_return_address(0) - 5, target = LEVEL_FLOAT;
-    for (int i = 0; i < FLOAT_SITES; ++i)
-        if (float_sites[i] == site && float_target[i])
-            target = float_target[i];
-    float value = ((float (THISCALL *)(void *, int, int))target)(table, column, row);
+    float value = ((float (THISCALL *)(void *, int, int))LEVEL_FLOAT)(table, column, row);
     int part = weapon_part(column);
-    // Raid mode: Partner Raid Mode tunes its own partner, so the game's values pass through untouched.
-    float factor = in_raid_mode()             ? 1.0f
-                   : column == REACTION_COLUMN ? bb.skill[SKILL_REACTION]
+    float factor = column == REACTION_COLUMN ? bb.skill[SKILL_REACTION]
                    : part == 1                 ? bb.skill[SKILL_SHOT]
                    : part == 2                 ? bb.skill[SKILL_PAUSE]
                                                : 1.0f;
@@ -85,7 +91,7 @@ static int THISCALL level_int(void *table, int column, int row)
 {
     int value = ((int (THISCALL *)(void *, int, int))LEVEL_INT)(table, column, row);
     int adjusted = value;
-    if (weapon_part(column) == 0 && value > 0 && !in_raid_mode()) {
+    if (weapon_part(column) == 0 && value > 0) {
         adjusted = (int)(value * bb.skill[SKILL_BURST] + 0.5f);
         if (adjusted < 1)
             adjusted = 1;
@@ -111,20 +117,17 @@ static uintptr_t call_target(uintptr_t site)
     return code[0] == 0xe8 ? site + 5 + (uintptr_t)(int32_t)(code[1] | code[2] << 8 | code[3] << 16 | (uint32_t)code[4] << 24) : 0;
 }
 
-// Hooks a float site and remembers what it called: the game's getter, or another mod's hook of it.
-static BOOL chain_float_site(int index)
+// Points a call site at `target` whatever it calls now (the game, or Partner Raid Mode's hook).
+static BOOL reclaim_call(uintptr_t site, uintptr_t target)
 {
-    uintptr_t site = float_sites[index], target = call_target(site);
-    if (!target || target == (uintptr_t)level_float)
-        return target != 0;
-    float_target[index] = target;
-    return redirect_call(site, target, (const void *)level_float);
+    uintptr_t now = call_target(site);
+    return now && (now == target || redirect_call(site, now, (const void *)target));
 }
 
 static DWORD WINAPI install_shared_reaction(LPVOID unused)
 {
     (void)unused;
-    // Partner Raid Mode patches these only while they still hold `call 0x8c7a60`: let it go first, then chain.
+    // Partner Raid Mode patches these only while they still hold `call 0x8c7a60`: let it go first, then take them back.
     DWORD start = GetTickCount();
     for (;;) {
         BOOL taken = TRUE;
@@ -136,13 +139,17 @@ static DWORD WINAPI install_shared_reaction(LPVOID unused)
         Sleep(100);
     }
     BOOL applied = TRUE;
-    int chained = 0;
+    int taken_back = 0;
     for (int i = SHARED_FIRST; i < FLOAT_SITES; ++i) {
-        applied &= chain_float_site(i);
-        chained += float_target[i] && float_target[i] != LEVEL_FLOAT;
+        taken_back += call_target(float_sites[i]) != LEVEL_FLOAT;
+        applied &= reclaim_call(float_sites[i], (uintptr_t)level_float);
+    }
+    for (unsigned i = 0; i < sizeof prm_sites / sizeof *prm_sites; ++i) {
+        taken_back += call_target(prm_sites[i][0]) != prm_sites[i][1];
+        applied &= reclaim_call(prm_sites[i][0], prm_sites[i][1]);
     }
     char line[96];
-    wsprintfA(line, "Reaction hooks %s (%d chained to Partner Raid Mode or another mod).\r\n", applied ? "enabled" : "conflict", chained);
+    wsprintfA(line, "Reaction hooks %s (%d calls taken back from Partner Raid Mode or another mod).\r\n", applied ? "enabled" : "conflict", taken_back);
     log_text(line);
     return 0;
 }
@@ -161,16 +168,16 @@ static void write_floats(const uintptr_t *addresses, const float *originals, int
         *(volatile float *)addresses[i] = originals[i] * factor;
 }
 
-// The .data timers are verified once at install and then rewritten whenever the panel changes a scale.
-// In Raid mode the firing timings (burst pause here) belong to Partner Raid Mode; sensing stays ours.
-// Damage rests too: the Raid partner is a player class and already deals full damage.
+// The .data timers are verified once at install and then rewritten every frame (refresh_raid_mode), so Battle Buddy
+// also overrides Partner Raid Mode's search range in Raid. Damage reaches the Raid partner too (0x6a7c20: +0xe30 == 2).
 void apply_skill(void)
 {
-    partner_damage = raid_mode ? 0.0f : bb.skill[SKILL_DAMAGE];
+    partner_damage = bb.skill[SKILL_DAMAGE];
     if (!data_ready)
         return;
-    write_floats(think_data, think_original, 5, bb.skill[SKILL_THINK]);
-    write_floats(reengage_data, reengage_original, 3, raid_mode ? 1.0f : bb.skill[SKILL_PAUSE]);
+    write_floats(think_data, think_original, THINK_COUNT, bb.skill[SKILL_THINK]);
+    write_floats(search_data, search_original, 3, bb.skill[SKILL_SEARCH]);
+    write_floats(reengage_data, reengage_original, 3, bb.skill[SKILL_PAUSE]);
 }
 
 // uEnemyBase damage (0x6ccd10, shared by all enemies) scales hits from the AI partner by the hit's +0x84 rate,
@@ -201,13 +208,13 @@ void install_skill(void)
 {
     log_text(install_partner_damage() ? "Partner damage hook enabled.\r\n" : "Partner damage patch conflict.\r\n");
     char line[160];
-    wsprintfA(line, "Skill scales x1000: reaction %d, shot %d, pause %d, burst %d, think %d\r\n",
+    wsprintfA(line, "Skill scales x1000: reaction %d, shot %d, pause %d, burst %d, think %d, search %d\r\n",
               (int)(bb.skill[SKILL_REACTION] * 1000), (int)(bb.skill[SKILL_SHOT] * 1000), (int)(bb.skill[SKILL_PAUSE] * 1000),
-              (int)(bb.skill[SKILL_BURST] * 1000), (int)(bb.skill[SKILL_THINK] * 1000));
+              (int)(bb.skill[SKILL_BURST] * 1000), (int)(bb.skill[SKILL_THINK] * 1000), (int)(bb.skill[SKILL_SEARCH] * 1000));
     log_text(line);
     BOOL applied = TRUE;
     for (int i = 0; i < SHARED_FIRST; ++i)
-        applied &= chain_float_site(i);
+        applied &= redirect_call(float_sites[i], LEVEL_FLOAT, (const void *)level_float);
     HANDLE thread = CreateThread(NULL, 0, install_shared_reaction, NULL, 0, NULL);
     if (thread)
         CloseHandle(thread);
@@ -216,8 +223,8 @@ void install_skill(void)
     for (unsigned i = 0; i < sizeof int_sites / sizeof *int_sites; ++i)
         applied &= redirect_call(int_sites[i], LEVEL_INT, (const void *)level_int);
     log_text(applied ? "Level table hooks enabled.\r\n" : "Level table hook conflict.\r\n");
-    data_ready = same_floats(think_data, think_original, 5) && same_floats(reengage_data, reengage_original, 3);
+    data_ready = same_floats(think_data, think_original, THINK_COUNT) && same_floats(reengage_data, reengage_original, 3);
     apply_skill();
-    log_text(data_ready ? "Think intervals scaled.\r\n" : "Think interval patch conflict.\r\n");
+    log_text(data_ready ? "Think intervals and search range scaled.\r\n" : "Think interval patch conflict.\r\n");
     log_text("tick_ms,level_table,column,row,original_frames,adjusted\r\n");
 }

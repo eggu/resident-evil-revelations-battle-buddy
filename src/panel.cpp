@@ -145,11 +145,11 @@ static bool draw_panel() {
     ImVec2 screen = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(screen.x < 700 ? 8.0f : 60.0f, screen.y < 700 ? 8.0f : 60.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(screen.x - 16, screen.y - 16));
-    if (ImGui::Begin("RERev Battle Buddy", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("RERev Battle Buddy " BB_VERSION "###RERev Battle Buddy", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
         if (raid_mode)
             ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s",
-                               tr("Raid mode: firing timings and damage follow Partner Raid Mode; head aim, sensing and follow apply.",
-                                  "레이드 모드: 사격 타이밍과 피해량은 Partner Raid Mode를 따르고, 머리 조준·감지·추종 거리는 적용됨"));
+                               tr("Raid mode: these settings drive the Raid partner; Partner Raid Mode sets its character and weapons.",
+                                  "레이드 모드: 레이드 파트너 행동은 이 설정을 따르고, 캐릭터와 무기는 Partner Raid Mode 설정을 따름"));
         ImGui::SeparatorText(tr("Partner skill", "파트너 숙련도"));
         const char *presets[] = {tr("Original game", "원래 게임"), "Regular", "Veteran", "Professional", tr("Custom", "사용자 지정")};
         bool custom = memcmp(s.skill, skill_presets[s.preset], sizeof s.skill) != 0;
@@ -166,6 +166,7 @@ static bool draw_panel() {
         changed |= slider(tr("Pause between bursts", "연사 사이 휴식"), &s.skill[SKILL_PAUSE], 0.1f, skill_maximum[SKILL_PAUSE], "x%.2f");
         changed |= slider(tr("Shots per burst", "연사 발수"), &s.skill[SKILL_BURST], 0.1f, skill_maximum[SKILL_BURST], "x%.2f");
         changed |= slider(tr("Decision interval", "상황 판단 주기"), &s.skill[SKILL_THINK], 0.1f, skill_maximum[SKILL_THINK], "x%.2f");
+        changed |= slider(tr("Enemy search range", "적 탐지 거리"), &s.skill[SKILL_SEARCH], 0.5f, skill_maximum[SKILL_SEARCH], "x%.2f");
         changed |= slider(tr("Partner damage", "파트너 피해량"), &s.skill[SKILL_DAMAGE], 0.0f, skill_maximum[SKILL_DAMAGE],
                           s.skill[SKILL_DAMAGE] > 0 ? "x%.2f" : tr("game (none)", "게임 기본 (없음)"));
         ImGui::TextDisabled("%s", tr("Damage: share of your weapon damage. 0 = game default.", "피해량: 같은 무기 피해 대비 배율. 0 = 게임 기본")); 
@@ -173,6 +174,9 @@ static bool draw_panel() {
         bool head = s.head_aim != 0;
         if (ImGui::Checkbox(tr("Aim at the head", "머리 조준"), &head))
             s.head_aim = head, changed = true;
+        changed |= slider(tr("Give up unhittable target", "못 맞히는 적 포기"), &s.give_up, 0.0f, 10.0f,
+                          s.give_up > 0 ? "%.1f s" : tr("off", "끔"));
+        ImGui::TextDisabled("%s", tr("Switches targets after this long without a shot.", "이 시간 동안 못 쏘면 다른 적으로 바꿉니다"));
         ImGui::SeparatorText(tr("Following", "따라오기"));
         changed |= slider(tr("Door pass range", "문 함께 통과 거리"), &s.door_range, 180.0f, 3000.0f, "%.0f cm");
         ImGui::TextDisabled("%s", tr("Game default 180 cm.", "게임 기본값 180 cm"));
