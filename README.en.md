@@ -1,6 +1,6 @@
-# RE Revelations Battle Buddy
+# RERev Battle Buddy
 
-Makes the AI partner in Resident Evil Revelations (Steam PC, build 13298487) a more dependable fighting companion.
+Tunes how the partner fights and follows you in Resident Evil Revelations (Steam PC, build 13298487).
 
 [한국어](README.md)
 
@@ -9,6 +9,7 @@ Makes the AI partner in Resident Evil Revelations (Steam PC, build 13298487) a m
 - Pick a skill level to tune the partner's reaction, shot interval, burst length, decision interval, enemy search range and damage.
 - The partner aims at the head of humanoid enemies.
 - Instead of aiming forever at an enemy it cannot shoot, the partner moves to a spot that sees that enemy or switches to another one.
+- The partner runs in to melee staggered enemies.
 - With Partner Raid Mode, the Raid partner's behaviour follows these settings too.
 
 ## Requirements
@@ -50,6 +51,7 @@ On a gamepad, hold **Back and press Y** to open or close the panel. While it is 
 | `[Skill] SearchRange` | preset | Distance at which the partner spots enemies by itself, as a multiplier (0.5–4). The game default is within 10 m in clear sight. Higher finds and attacks distant enemies sooner |
 | `[Skill] HeadAim` | `1` | `1` aims at the head of humanoid enemies. Enemies without a head point (animal types and others) use the game's own aim point |
 | `[Skill] GiveUp` | `4` | If the partner cannot shoot its target, it moves when half of this time (seconds, 0–10) has passed: to a spot beside or ahead that sees the enemy when cover blocks the shot, or toward the enemy when it is out of range. The game's own pauses between bursts are not counted. If it still cannot shoot when the full time is up, it gives up and picks another enemy. While moving it never goes more than 7.5 m from you. An enemy it gave up on is not picked again for 4 seconds, unless it is the only enemy in sight. `0` keeps the game rule (keep aiming until the enemy dies or moves away) |
+| `[Skill] Melee` | `1` | `1`: when the partner's target is staggered and open to a melee attack within 8 m, the partner runs in and melees it, even when you are close by. The original game never lets the campaign partner melee, and some campaign partners may still not perform it. `0` keeps the game rule |
 | `[Skill] Damage` | preset | Partner shot damage as a share of the damage you deal with the same weapon (0–2). `0` is the game default: in the original game the partner's shots stagger enemies but barely hurt them |
 | `[Follow] DoorRange` | `1000` | Distance (cm, 0–10000) within which the partner goes through a door with you. Game default 180 |
 | `[Follow] FollowScale` | `0.7` | Multiplier for the partner's follow distances (0.2–2). `1` is the original; lower stays closer |
