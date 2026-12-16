@@ -183,11 +183,17 @@ static void THISCALL propose(BYTE *manager, const BYTE *enemy, int priority, int
 }
 
 // Stand (0) or approach (4) states only; backing off, melee and returning to the player stay the game's.
+// A staggered target within reach comes first (melee.c).
 static int THISCALL combat_move(BYTE *think)
 {
     int mode = ((int (THISCALL *)(BYTE *))COMBAT_MOVE)(think);
     const BYTE *manager = *(const BYTE *const *)(think + 4);
     int *state = (int *)(think + 0x44);
+    if (ai_partner(manager)) {
+        melee_seen(think);
+        if (melee_rush(think, &mode))
+            return mode;
+    }
     if (!moving || (*state != 0 && *state != 4) || !ai_partner(manager) ||
         *(const BYTE *const *)(manager + 0x7c) != watched)
         return mode;

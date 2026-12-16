@@ -177,6 +177,9 @@ static bool draw_panel() {
         changed |= slider(tr("Give up unhittable target", "못 맞히는 적 포기"), &s.give_up, 0.0f, 10.0f,
                           s.give_up > 0 ? "%.1f s" : tr("off", "끔"));
         ImGui::TextDisabled("%s", tr("Switches targets after this long without a shot.", "이 시간 동안 못 쏘면 다른 적으로 바꿉니다"));
+        bool melee = s.melee != 0;
+        if (ImGui::Checkbox(tr("Melee staggered enemies", "경직된 적에게 체술"), &melee))
+            s.melee = melee, changed = true;
         ImGui::SeparatorText(tr("Following", "따라오기"));
         changed |= slider(tr("Door pass range", "문 함께 통과 거리"), &s.door_range, 180.0f, 3000.0f, "%.0f cm");
         ImGui::TextDisabled("%s", tr("Game default 180 cm.", "게임 기본값 180 cm"));
@@ -202,6 +205,7 @@ static bool draw_panel() {
         bb = s;
         apply_skill();
         apply_follow();
+        apply_melee();
         unsaved = true;
     }
     if (unsaved && !ImGui::IsAnyItemActive()) { // a slider saves once when released

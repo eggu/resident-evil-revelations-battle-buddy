@@ -29,6 +29,8 @@ for site in (0x61be70, 0x61c3b6):  # propose target (src/target.c)
 for site in AIM_CALLS:
     SITES[site] = b'\xe8' + struct.pack('<i', 0x610600 - site - 5)
 INT_CALLS = [0x614eb2, 0x614ee4, 0x614f04, 0x614f24, 0x614f44]
+SITES[0x6103bf] = b'\x74\x6f'                          # melee: no-player jump, made unconditional (src/melee.c)
+SITES[0x610265] = b'\x3d' + struct.pack('<I', 0x80020000)  # melee: NPC-class compare, 0x80020001 when on
 # Firing-function calls Partner Raid Mode redirects and Battle Buddy takes back to the game function (src/skill.c).
 PRM_CALLS = {0x6159b7: 0x614e30, 0x615d30: 0x614e30, 0x61bd53: 0x614e30, 0x61ed87: 0x614e30, 0x61ee3f: 0x614e30,
              0x61eee3: 0x614e30, 0x61efab: 0x614e30, 0x61f25b: 0x614e30, 0x615c68: 0x614f70, 0x615c5a: 0x6150c0}

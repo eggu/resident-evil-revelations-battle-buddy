@@ -23,6 +23,7 @@ typedef struct {
     int log, language, panel_key;
     int head_aim; // aim at the target's head instead of the game's body point
     float give_up; // seconds without a shot before the partner drops its target, 0 = game rule
+    int melee;     // melee.c: run in to melee staggered enemies, also for the campaign partner
 } Settings;
 
 extern Settings bb;
@@ -39,6 +40,10 @@ void load_skill(const WCHAR *ini_path);
 void install_skill(void);
 BOOL install_aim(void); // aim.c
 BOOL install_target(void); // target.c
+BOOL install_melee(void);  // melee.c
+void apply_melee(void);    // melee.c: B/C code patches follow bb.melee
+BOOL melee_rush(BYTE *think, int *mode); // melee.c, from the combat move hook
+void melee_seen(BYTE *think);           // melee.c: logs the game's own melee pick
 void apply_skill(void);  // rewrites the scaled .data timers from bb.skill
 void apply_follow(void); // door range and follow distances from bb
 void save_settings(void);
