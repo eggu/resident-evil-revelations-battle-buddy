@@ -180,6 +180,9 @@ static bool draw_panel() {
         bool melee = s.melee != 0;
         if (ImGui::Checkbox(tr("Melee staggered enemies", "경직된 적에게 체술"), &melee))
             s.melee = melee, changed = true;
+        bool ammo = s.ammo != 0;
+        if (ImGui::Checkbox(tr("Refill empty guns", "빈 총 탄약 보충"), &ammo))
+            s.ammo = ammo, changed = true;
         ImGui::SeparatorText(tr("Following", "따라오기"));
         changed |= slider(tr("Door pass range", "문 함께 통과 거리"), &s.door_range, 180.0f, 3000.0f, "%.0f cm");
         ImGui::TextDisabled("%s", tr("Game default 180 cm.", "게임 기본값 180 cm"));

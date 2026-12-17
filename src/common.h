@@ -24,6 +24,7 @@ typedef struct {
     int head_aim; // aim at the target's head instead of the game's body point
     float give_up; // seconds without a shot before the partner drops its target, 0 = game rule
     int melee;     // melee.c: run in to melee staggered enemies, also for the campaign partner
+    int ammo;      // ammo.c: refill a gun the partner has no rounds left for
 } Settings;
 
 extern Settings bb;
@@ -44,6 +45,7 @@ BOOL install_melee(void);  // melee.c
 void apply_melee(void);    // melee.c: B/C code patches follow bb.melee
 BOOL melee_rush(BYTE *think, int *mode); // melee.c, from the combat move hook
 void melee_seen(BYTE *think);           // melee.c: logs the game's own melee pick
+void refill_ammo(const BYTE *manager);  // ammo.c, from the target drop check
 void apply_skill(void);  // rewrites the scaled .data timers from bb.skill
 void apply_follow(void); // door range and follow distances from bb
 void save_settings(void);

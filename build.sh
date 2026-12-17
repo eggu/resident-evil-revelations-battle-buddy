@@ -14,7 +14,7 @@ PY
 mini=vendor/minhook
 imgui=vendor/imgui
 objects=
-for source in $mini/src/buffer.c $mini/src/hook.c $mini/src/trampoline.c $mini/src/hde/hde32.c src/battle_buddy.c src/skill.c src/aim.c src/target.c src/melee.c src/compat.c src/raid_kills.c; do
+for source in $mini/src/buffer.c $mini/src/hook.c $mini/src/trampoline.c $mini/src/hde/hde32.c src/battle_buddy.c src/skill.c src/aim.c src/target.c src/melee.c src/ammo.c src/compat.c src/raid_kills.c; do
     object=build/obj/$(basename "$source" .c).o
     i686-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -msse2 -mfpmath=sse -I$mini/include -c "$source" -o "$object"
     objects="$objects $object"

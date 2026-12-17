@@ -130,6 +130,8 @@ static unsigned char THISCALL drop_check(BYTE *think, const BYTE *enemy)
     unsigned char (THISCALL *game)(BYTE *, const BYTE *) = (*(void ***)think)[0x48 / 4];
     const BYTE *manager = *(const BYTE *const *)(think + 4);
     unsigned char gone = game(think, enemy);
+    if (ai_partner(manager))
+        refill_ammo(manager); // runs while the partner holds a target, empty or not
     if ((approaching || moving) && bb.give_up <= 0.0f)
         stop_moving();
     if (bb.give_up <= 0.0f || !ai_partner(manager))

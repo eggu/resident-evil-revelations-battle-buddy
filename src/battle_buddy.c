@@ -10,7 +10,7 @@ static const uintptr_t follow_data[] = {0x112a584, 0x112a58c, 0x112a590};
 static const float follow_original[] = {275.0f, 375.0f, 500.0f};
 static BOOL follow_ready;
 
-Settings bb = {2, {0}, 1000.0f, 0.7f, 1, 0, VK_F6, 1, 4.0f, 1};
+Settings bb = {2, {0}, 1000.0f, 0.7f, 1, 0, VK_F6, 1, 4.0f, 1, 1};
 float door_range = 1000.0f; // read by door_range_stub; mirrors bb.door_range
 static WCHAR ini_path[MAX_PATH];
 static HANDLE log_file = INVALID_HANDLE_VALUE;
@@ -84,6 +84,7 @@ static void load_settings(HINSTANCE module)
     bb.head_aim = !read_value(ini_path, L"Skill", L"HeadAim", value) || value[0] != L'0';
     bb.give_up = decimal_setting(ini_path, L"Skill", L"GiveUp", 4.0f, 0.0f, 10.0f);
     bb.melee = !read_value(ini_path, L"Skill", L"Melee", value) || value[0] != L'0';
+    bb.ammo = !read_value(ini_path, L"Skill", L"Ammo", value) || value[0] != L'0';
     load_skill(ini_path);
 }
 
@@ -105,6 +106,7 @@ void save_settings(void)
     write_number(L"Skill", L"HeadAim", (float)bb.head_aim, L"%.0f");
     write_number(L"Skill", L"GiveUp", bb.give_up, L"%.1f");
     write_number(L"Skill", L"Melee", (float)bb.melee, L"%.0f");
+    write_number(L"Skill", L"Ammo", (float)bb.ammo, L"%.0f");
     write_number(L"Follow", L"DoorRange", bb.door_range, L"%.0f");
     write_number(L"Follow", L"FollowScale", bb.follow_scale, L"%.2f");
     write_number(L"Debug", L"Log", (float)bb.log, L"%.0f");
