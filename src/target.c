@@ -142,6 +142,10 @@ static unsigned char THISCALL drop_check(BYTE *think, const BYTE *enemy)
         return gone;
     }
     DWORD now = GetTickCount();
+    static DWORD last_check;
+    if (now - last_check > 1000) // checks run every frame in play; a gap is a pause or menu, not idle time
+        watched_since += now - last_check;
+    last_check = now;
     if (is_ignored(enemy, now))
         return 1;
     if (enemy != *(const BYTE *const *)(manager + 0x7c))
