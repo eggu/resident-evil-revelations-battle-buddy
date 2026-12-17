@@ -6,7 +6,7 @@
 #include <windows.h>
 #include <stdint.h>
 
-#define BB_VERSION "1.0.0"
+#define BB_VERSION "1.1.0"
 
 #ifdef __cplusplus
 extern "C" {

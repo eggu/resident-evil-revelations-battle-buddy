@@ -10,6 +10,7 @@ Tunes how the partner fights and follows you in Resident Evil Revelations (Steam
 - The partner aims at the head of humanoid enemies.
 - Instead of aiming forever at an enemy it cannot shoot, the partner moves to a spot that sees that enemy or switches to another one.
 - The partner runs in to melee staggered enemies.
+- A gun the partner has run out of ammo for gets a fresh magazine, so the partner keeps shooting.
 - With Partner Raid Mode, the Raid partner's behaviour follows these settings too.
 
 ## Requirements
@@ -52,6 +53,7 @@ On a gamepad, hold **Back and press Y** to open or close the panel. While it is 
 | `[Skill] HeadAim` | `1` | `1` aims at the head of humanoid enemies. Enemies without a head point (animal types and others) use the game's own aim point |
 | `[Skill] GiveUp` | `4` | If the partner cannot shoot its target, it moves when half of this time (seconds, 0–10) has passed: to a spot beside or ahead that sees the enemy when cover blocks the shot, or toward the enemy when it is out of range. The game's own pauses between bursts are not counted. If it still cannot shoot when the full time is up, it gives up and picks another enemy. While moving it never goes more than 7.5 m from you. An enemy it gave up on is not picked again for 4 seconds, unless it is the only enemy in sight. `0` keeps the game rule (keep aiming until the enemy dies or moves away) |
 | `[Skill] Melee` | `1` | `1`: when the partner's target is staggered and open to a melee attack within 8 m, the partner runs in and melees it, even when you are close by. The original game never lets the campaign partner melee, and some campaign partners may still not perform it. `0` keeps the game rule |
+| `[Skill] Ammo` | `1` | `1`: when a partner's gun has no rounds left, neither loaded nor in its bag, it gets a full magazine. The Raid partner cannot pick up ammo, so without this it stops shooting once it runs dry. `0` keeps the game rule |
 | `[Skill] Damage` | preset | Partner shot damage as a share of the damage you deal with the same weapon (0–2). `0` is the game default: in the original game the partner's shots stagger enemies but barely hurt them |
 | `[Follow] DoorRange` | `1000` | Distance (cm, 0–10000) within which the partner goes through a door with you. Game default 180 |
 | `[Follow] FollowScale` | `0.7` | Multiplier for the partner's follow distances (0.2–2). `1` is the original; lower stays closer |
@@ -61,7 +63,7 @@ On a gamepad, hold **Back and press Y** to open or close the panel. While it is 
 
 ## Raid mode and Partner Raid Mode
 
-The Raid partner's behaviour follows Battle Buddy too: skill, search range, head aim, giving up on unhittable enemies, door range and follow distance all apply. Partner Raid Mode's firing multipliers (`BurstMultiplier`, `ShotIntervalMultiplier`, `BurstPauseMultiplier`, `ReactionMultiplier`) and search range (`DetectNear`, `DetectFar`) are not used. `Damage` applies to the Raid partner as well; the Raid partner already deals full weapon damage, so values below 1 make it weaker and `0` leaves it as it is.
+The Raid partner's behaviour follows Battle Buddy too: skill, search range, head aim, giving up on unhittable enemies, ammo refill, door range and follow distance all apply. Partner Raid Mode's firing multipliers (`BurstMultiplier`, `ShotIntervalMultiplier`, `BurstPauseMultiplier`, `ReactionMultiplier`) and search range (`DetectNear`, `DetectFar`) are not used. `Damage` applies to the Raid partner as well; the Raid partner already deals full weapon damage, so values below 1 make it weaker and `0` leaves it as it is.
 
 To take an AI partner into Raid mode, install Partner Raid Mode (v2.0) as well. The Raid partner's character, level, weapons, healing and similar options are set in Partner Raid Mode (F8 / pad Y, `rev1_raid_bot.ini`). With Partner Raid Mode installed, open the Battle Buddy panel in Raid mode with the panel key only (F6 by default). Pad Back+Y is off in Raid mode so it does not clash with Partner Raid Mode's Y.
 
